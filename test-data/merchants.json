@@ -1,0 +1,23 @@
+{
+  "newMerchant": {
+    "tradingName": "Auto Retail",
+    "legalName": "Auto Retail",
+    "abn": "00000000000",
+    "category": "RETAIL",
+    "contactName": "Alex Tester",
+    "contactEmail": "placeholder@example.com",
+    "contactPhone": "0400000000",
+    "address": { "line1": "1 Test Street", "suburb": "Melbourne", "state": "VIC", "postcode": "3000", "country": "AU" },
+    "settlementBsb": "000-000",
+    "settlementAccount": "00000000"
+  },
+  "childStore": {
+    "tradingName": "Auto Retail Store",
+    "address": { "line1": "22 Branch Road", "suburb": "Richmond", "state": "VIC", "postcode": "3121", "country": "AU" }
+  },
+  "updatePayload": {
+    "contactName": "Jordan Updated",
+    "contactPhone": "0411111111",
+    "category": "ELECTRONICS"
+  }
+}

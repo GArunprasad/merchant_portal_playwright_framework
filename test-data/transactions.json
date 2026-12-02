@@ -1,0 +1,16 @@
+{
+  "matrix": [
+    { "id": "API-TXN-001", "merchant": "standard", "type": "INSTORE_PURCHASE", "amount": 150.0, "expectedStatus": "APPROVED" },
+    { "id": "API-TXN-002", "merchant": "standard", "type": "DIRECT", "amount": 899.99, "expectedStatus": "APPROVED" },
+    { "id": "API-TXN-003", "merchant": "standard", "type": "POS", "amount": 45.5, "expectedStatus": "APPROVED" },
+    { "id": "API-TXN-004", "merchant": "points", "type": "INSTORE_PURCHASE", "amount": 200.0, "expectedStatus": "APPROVED" },
+    { "id": "API-TXN-005", "merchant": "points", "type": "POS", "amount": 80.0, "expectedStatus": "APPROVED" },
+    { "id": "API-TXN-006", "merchant": "token", "type": "DIRECT", "amount": 349.0, "expectedStatus": "APPROVED" },
+    { "id": "API-TXN-007", "merchant": "token", "type": "POS", "amount": 19.95, "expectedStatus": "APPROVED" }
+  ],
+  "negative": [
+    { "id": "API-NEG-001", "case": "zero amount", "amount": 0, "expectedHttp": 400, "errorCode": "INVALID_AMOUNT" },
+    { "id": "API-NEG-002", "case": "negative amount", "amount": -10, "expectedHttp": 400, "errorCode": "INVALID_AMOUNT" },
+    { "id": "API-NEG-003", "case": "unknown merchant", "amount": 10, "merchantId": "MER-DOES-NOT-EXIST", "expectedHttp": 404, "errorCode": "MERCHANT_NOT_FOUND" }
+  ]
+}

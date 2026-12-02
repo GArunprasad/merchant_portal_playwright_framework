@@ -1,0 +1,15 @@
+node_modules
+reports
+test-results
+playwright-report
+allure-results
+allure-report
+blob-report
+.auth
+.env
+.env.qa
+.env.dev
+.git
+*.zip
+*.pdf
+*.docx

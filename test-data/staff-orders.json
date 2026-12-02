@@ -1,0 +1,7 @@
+{
+  "defaultItems": [{ "sku": "SKU-SOFA-3S", "description": "3 seater sofa", "quantity": 1, "unitPrice": 2499.0 }],
+  "multiItem": [
+    { "sku": "SKU-LAPTOP-14", "description": "14 inch laptop", "quantity": 1, "unitPrice": 1899.0 },
+    { "sku": "SKU-MOUSE-W", "description": "Wireless mouse", "quantity": 2, "unitPrice": 49.5 }
+  ]
+}

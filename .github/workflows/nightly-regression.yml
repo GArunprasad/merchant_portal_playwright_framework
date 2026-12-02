@@ -1,0 +1,234 @@
+# Nightly full regression.
+#
+# Schedule: every day at 6:00 AM AEST (Melbourne/Sydney, UTC+10).
+#   GitHub cron is always UTC, so 06:00 AEST = 20:00 UTC on the *previous* day -> "0 20 * * *".
+#   During daylight saving (AEDT, UTC+11) this fires at 07:00 local; change to "0 19 * * *"
+#   for Oct-Apr if 6 AM sharp matters. (For 6 AM IST it would be "30 0 * * *".)
+#
+# Flow: 4 shards in parallel (Docker image) -> merge blob reports -> Allure + HTML ->
+#       BrowserStack cross-browser run -> Slack + email if anything failed.
+name: Nightly Regression
+
+on:
+  schedule:
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [qa, dev]
+        default: qa
+      grep:
+        description: Tag filter
+        type: string
+        default: '@regression|@sanity'
+      run_browserstack:
+        description: Also run on BrowserStack
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  CI: true
+  TEST_ENV: ${{ inputs.environment || 'qa' }}
+  RUN_ID: nightly-${{ github.run_number }}
+
+jobs:
+  regression:
+    name: Regression shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment || 'qa' }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      PW_WORKERS: 4
+      # URLs / IDs = GitHub Environment variables (qa or dev); credentials = secrets.
+      MERCHANT_PORTAL_URL: ${{ vars.MERCHANT_PORTAL_URL }}
+      STAFF_PORTAL_URL: ${{ vars.STAFF_PORTAL_URL }}
+      PAYMENTS_API_URL: ${{ vars.PAYMENTS_API_URL }}
+      MERCHANT_API_URL: ${{ vars.MERCHANT_API_URL }}
+      MERCHANT_ADMIN_USER: ${{ secrets.MERCHANT_ADMIN_USER }}
+      MERCHANT_ADMIN_PASSWORD: ${{ secrets.MERCHANT_ADMIN_PASSWORD }}
+      STAFF_USER: ${{ secrets.STAFF_USER }}
+      STAFF_PASSWORD: ${{ secrets.STAFF_PASSWORD }}
+      API_CLIENT_ID: ${{ secrets.API_CLIENT_ID }}
+      API_CLIENT_SECRET: ${{ secrets.API_CLIENT_SECRET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      DDB_OTP_TABLE: ${{ vars.DDB_OTP_TABLE }}
+      DDB_MERCHANT_TABLE: ${{ vars.DDB_MERCHANT_TABLE }}
+      DDB_ORDER_TABLE: ${{ vars.DDB_ORDER_TABLE }}
+      DDB_TRANSACTION_TABLE: ${{ vars.DDB_TRANSACTION_TABLE }}
+      STATIC_OTP: ${{ secrets.STATIC_OTP }}
+      POINTS_MERCHANT_ID: ${{ vars.POINTS_MERCHANT_ID }}
+      TOKEN_MERCHANT_ID: ${{ vars.TOKEN_MERCHANT_ID }}
+      STANDARD_MERCHANT_ID: ${{ vars.STANDARD_MERCHANT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Run shard ${{ matrix.shard }}
+        run: npx playwright test --grep "${{ inputs.grep || '@regression|@sanity' }}" --shard=${{ matrix.shard }}/4
+      - name: Upload blob report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report
+          retention-days: 3
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-${{ matrix.shard }}
+          path: allure-results
+          retention-days: 7
+
+  quarantine:
+    # known-flaky tests run separately and never fail the build; reviewed weekly
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment: ${{ inputs.environment || 'qa' }}
+    env:
+      MERCHANT_PORTAL_URL: ${{ vars.MERCHANT_PORTAL_URL }}
+      STAFF_PORTAL_URL: ${{ vars.STAFF_PORTAL_URL }}
+      PAYMENTS_API_URL: ${{ vars.PAYMENTS_API_URL }}
+      MERCHANT_API_URL: ${{ vars.MERCHANT_API_URL }}
+      MERCHANT_ADMIN_USER: ${{ secrets.MERCHANT_ADMIN_USER }}
+      MERCHANT_ADMIN_PASSWORD: ${{ secrets.MERCHANT_ADMIN_PASSWORD }}
+      STAFF_USER: ${{ secrets.STAFF_USER }}
+      STAFF_PASSWORD: ${{ secrets.STAFF_PASSWORD }}
+      API_CLIENT_ID: ${{ secrets.API_CLIENT_ID }}
+      API_CLIENT_SECRET: ${{ secrets.API_CLIENT_SECRET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      DDB_OTP_TABLE: ${{ vars.DDB_OTP_TABLE }}
+      DDB_MERCHANT_TABLE: ${{ vars.DDB_MERCHANT_TABLE }}
+      DDB_ORDER_TABLE: ${{ vars.DDB_ORDER_TABLE }}
+      DDB_TRANSACTION_TABLE: ${{ vars.DDB_TRANSACTION_TABLE }}
+      STATIC_OTP: ${{ secrets.STATIC_OTP }}
+      POINTS_MERCHANT_ID: ${{ vars.POINTS_MERCHANT_ID }}
+      TOKEN_MERCHANT_ID: ${{ vars.TOKEN_MERCHANT_ID }}
+      STANDARD_MERCHANT_ID: ${{ vars.STANDARD_MERCHANT_ID }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: INCLUDE_QUARANTINE=true npx playwright test --grep @quarantine --pass-with-no-tests
+
+  browserstack:
+    if: ${{ github.event_name == 'schedule' || inputs.run_browserstack }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment || 'qa' }}
+    env:
+      RUN_ON_BROWSERSTACK: 'true'
+      BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+      BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      BROWSERSTACK_BUILD_NAME: nightly-${{ inputs.environment || 'qa' }}-${{ github.run_number }}
+      MERCHANT_PORTAL_URL: ${{ vars.MERCHANT_PORTAL_URL }}
+      STAFF_PORTAL_URL: ${{ vars.STAFF_PORTAL_URL }}
+      PAYMENTS_API_URL: ${{ vars.PAYMENTS_API_URL }}
+      MERCHANT_API_URL: ${{ vars.MERCHANT_API_URL }}
+      MERCHANT_ADMIN_USER: ${{ secrets.MERCHANT_ADMIN_USER }}
+      MERCHANT_ADMIN_PASSWORD: ${{ secrets.MERCHANT_ADMIN_PASSWORD }}
+      STAFF_USER: ${{ secrets.STAFF_USER }}
+      STAFF_PASSWORD: ${{ secrets.STAFF_PASSWORD }}
+      API_CLIENT_ID: ${{ secrets.API_CLIENT_ID }}
+      API_CLIENT_SECRET: ${{ secrets.API_CLIENT_SECRET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      DDB_OTP_TABLE: ${{ vars.DDB_OTP_TABLE }}
+      DDB_MERCHANT_TABLE: ${{ vars.DDB_MERCHANT_TABLE }}
+      DDB_ORDER_TABLE: ${{ vars.DDB_ORDER_TABLE }}
+      DDB_TRANSACTION_TABLE: ${{ vars.DDB_TRANSACTION_TABLE }}
+      STATIC_OTP: ${{ secrets.STATIC_OTP }}
+      POINTS_MERCHANT_ID: ${{ vars.POINTS_MERCHANT_ID }}
+      TOKEN_MERCHANT_ID: ${{ vars.TOKEN_MERCHANT_ID }}
+      STANDARD_MERCHANT_ID: ${{ vars.STANDARD_MERCHANT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npx playwright install chromium # used only by global-setup login
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Sanity on BrowserStack (Chrome + Edge on Windows 11)
+        run: npx playwright test --grep @sanity --project="browserstack-*" --workers=5
+      - name: Notify on failure
+        if: failure()
+        run: npm run notify -- --suite "BrowserStack Sanity"
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_EMAIL_TO: ${{ vars.NOTIFY_EMAIL_TO }}
+          NOTIFY_EMAIL_FROM: ${{ vars.NOTIFY_EMAIL_FROM }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browserstack-report
+          path: reports/
+
+  report-and-notify:
+    needs: regression
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { path: all-blob-reports, pattern: blob-report-*, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { path: allure-results, pattern: allure-results-*, merge-multiple: true }
+      - name: Merge shard reports (HTML + JSON)
+        run: |
+          npx playwright merge-reports --reporter html ./all-blob-reports
+          PLAYWRIGHT_JSON_OUTPUT_NAME=reports/json/results.json npx playwright merge-reports --reporter json ./all-blob-reports
+      - name: Build Allure report
+        run: npx --yes allure-commandline generate allure-results --clean -o allure-report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-report-${{ github.run_number }}
+          path: |
+            playwright-report/
+            allure-report/
+          retention-days: 30
+      - name: Slack + email summary (only when something failed)
+        if: needs.regression.result != 'success'
+        run: npm run notify -- --suite "Nightly Regression"
+        env:
+          TEST_ENV: ${{ inputs.environment || 'qa' }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_EMAIL_TO: ${{ vars.NOTIFY_EMAIL_TO }}
+          NOTIFY_EMAIL_FROM: ${{ vars.NOTIFY_EMAIL_FROM }}
+          REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

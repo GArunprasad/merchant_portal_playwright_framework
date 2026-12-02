@@ -1,0 +1,98 @@
+# Quick sanity on every pull request: lint + type-check + @sanity suite on QA.
+# Blocks the merge if anything fails.
+name: PR Sanity
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [qa, dev]
+        default: qa
+
+concurrency:
+  group: pr-sanity-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write # for AWS OIDC
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+
+  sanity:
+    needs: static-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment || 'qa' }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    env:
+      CI: true
+      TEST_ENV: ${{ inputs.environment || 'qa' }}
+      RUN_ID: pr-${{ github.event.pull_request.number || 'manual' }}-${{ github.run_number }}
+      MERCHANT_PORTAL_URL: ${{ vars.MERCHANT_PORTAL_URL }}
+      STAFF_PORTAL_URL: ${{ vars.STAFF_PORTAL_URL }}
+      PAYMENTS_API_URL: ${{ vars.PAYMENTS_API_URL }}
+      MERCHANT_API_URL: ${{ vars.MERCHANT_API_URL }}
+      MERCHANT_ADMIN_USER: ${{ secrets.MERCHANT_ADMIN_USER }}
+      MERCHANT_ADMIN_PASSWORD: ${{ secrets.MERCHANT_ADMIN_PASSWORD }}
+      STAFF_USER: ${{ secrets.STAFF_USER }}
+      STAFF_PASSWORD: ${{ secrets.STAFF_PASSWORD }}
+      API_CLIENT_ID: ${{ secrets.API_CLIENT_ID }}
+      API_CLIENT_SECRET: ${{ secrets.API_CLIENT_SECRET }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      DDB_OTP_TABLE: ${{ vars.DDB_OTP_TABLE }}
+      DDB_MERCHANT_TABLE: ${{ vars.DDB_MERCHANT_TABLE }}
+      DDB_ORDER_TABLE: ${{ vars.DDB_ORDER_TABLE }}
+      DDB_TRANSACTION_TABLE: ${{ vars.DDB_TRANSACTION_TABLE }}
+      STATIC_OTP: ${{ secrets.STATIC_OTP }}
+      POINTS_MERCHANT_ID: ${{ vars.POINTS_MERCHANT_ID }}
+      TOKEN_MERCHANT_ID: ${{ vars.TOKEN_MERCHANT_ID }}
+      STANDARD_MERCHANT_ID: ${{ vars.STANDARD_MERCHANT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - name: AWS credentials (OIDC, non-prod test role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Run sanity suite
+        run: npx playwright test --grep @sanity --project=chromium --project=api
+      - name: Notify Slack + email on failure
+        if: failure()
+        run: npm run notify -- --suite "PR Sanity"
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_EMAIL_TO: ${{ vars.NOTIFY_EMAIL_TO }}
+          NOTIFY_EMAIL_FROM: ${{ vars.NOTIFY_EMAIL_FROM }}
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanity-report-${{ github.run_number }}
+          path: |
+            reports/
+            allure-results/
+            test-results/
+          retention-days: 14

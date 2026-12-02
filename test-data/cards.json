@@ -1,0 +1,5 @@
+{
+  "visaApproved": { "cardNumber": "4111111111111111", "expiry": "", "cvv": "123", "nameOnCard": "AUTO TESTER" },
+  "mastercardApproved": { "cardNumber": "5555555555554444", "expiry": "", "cvv": "123", "nameOnCard": "AUTO TESTER" },
+  "visaDeclined": { "cardNumber": "4000000000000002", "expiry": "", "cvv": "123", "nameOnCard": "AUTO DECLINE" }
+}

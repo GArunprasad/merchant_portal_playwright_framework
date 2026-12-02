@@ -1,0 +1,12 @@
+node_modules/
+reports/
+test-results/
+playwright-report/
+allure-results/
+allure-report/
+.auth/
+.env
+.env.qa
+.env.dev
+*.log
+docs/build/
